@@ -44,6 +44,11 @@ export const CAMERA = {
   farFog: 1180,
 };
 
+export const WORLD = {
+  islandCount: 5,
+  companionOffset: { x: -6.8, y: -2.2, z: -8.5 },
+};
+
 export const COLORS = {
   ink: '#050b14',
   panel: 'rgba(7, 17, 28, 0.78)',
@@ -55,6 +60,8 @@ export const COLORS = {
   red: '#ff6b5e',
   cream: '#f7efdc',
   hudDim: 'rgba(183, 219, 233, 0.58)',
+  thaiGold: '#d8b060',
+  thaiRoof: '#6b2f2a',
 };
 
 export const clamp = (value, lo, hi) => (value < lo ? lo : value > hi ? hi : value);

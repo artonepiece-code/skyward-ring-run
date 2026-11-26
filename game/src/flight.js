@@ -203,6 +203,9 @@ export function resetFlight(state, options = {}) {
   state.verticalSpeed = 0;
   state.gLoad = 1;
   state.shake = 0;
+  state.comboPopupText = '';
+  state.comboPopupTimer = 0;
+  state.comboPopupDuration = 1.2;
   state.rng = createRandom((state.seed ^ 0x7f4a7c15) >>> 0);
   snapCamera(state);
   if (options.ringsPassed) setRingProgress(state, options.ringsPassed, options.ringsMissed ?? 0);
@@ -294,6 +297,7 @@ export function stepFlight(state, dt, controls) {
   state.time += dt;
   updateParticles(state, dt);
   state.messageTimer = Math.max(0, state.messageTimer - dt);
+  state.comboPopupTimer = Math.max(0, state.comboPopupTimer - dt);
 
   if (state.over) return 0;
 
@@ -389,6 +393,9 @@ export function stepFlight(state, dt, controls) {
           ? 'ALL GATES CLEAR — LAND AT FARPOINT'
           : `GATE ${gate.index + 1} CLEAR  +${gain}`;
         state.messageTimer = 3.2;
+        state.comboPopupText = state.combo > 1 ? `COMBO x${state.combo}  +${gain}` : `RING CLEAR  +${gain}`;
+        state.comboPopupTimer = 1.2;
+        state.comboPopupDuration = 1.2;
         spawnBurst(state, { x: gate.x, y: gate.y, z: gate.z }, 34, ['#86e8ff', '#ffc75e', '#ffffff'], 15);
         state.nextRing += 1;
         events |= EVENT_RING;

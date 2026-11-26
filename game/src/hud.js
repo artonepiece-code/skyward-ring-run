@@ -243,6 +243,30 @@ function missionPanel(ctx, state, view, u) {
   });
 }
 
+function comboPopup(ctx, state, view, u) {
+  if (state.comboPopupTimer <= 0 || state.over) return;
+  const t = state.comboPopupTimer;
+  const alpha = clamp(t / 0.25, 0, 1) * clamp((state.comboPopupDuration - (state.comboPopupDuration - t)) / 0.3, 0, 1);
+  const y = view.height * 0.17 - (1 - clamp(t / state.comboPopupDuration, 0, 1)) * 18 * u;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha, 0, 1);
+  const text = state.comboPopupText;
+  ctx.font = `800 ${28 * u}px ${MONO}`;
+  const w = ctx.measureText(text).width + 34 * u;
+  const h = 40 * u;
+  const x = view.width * 0.5 - w * 0.5;
+  ctx.fillStyle = 'rgba(6, 16, 28, 0.72)';
+  roundRect(ctx, x, y - 28 * u, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 199, 94, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  glowText(ctx, text, view.width * 0.5, y, {
+    font: `800 ${28 * u}px ${MONO}`, color: COLORS.amber, align: 'center', glow: COLORS.amberHot, blur: 18,
+  });
+  ctx.restore();
+}
+
 function sortiePanel(ctx, state, view, u) {
   const w = 224 * u;
   const x = view.width - 24 * u - w;
@@ -815,6 +839,7 @@ export function drawHud(ctx, state, screen, view) {
     }
     reticle(ctx, state, view, u);
     targetBracket(ctx, state, view, u);
+    comboPopup(ctx, state, view, u);
     warningText(ctx, state, view, u);
     messageLine(ctx, state, view, u);
   }

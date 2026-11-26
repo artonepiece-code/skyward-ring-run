@@ -1,7 +1,7 @@
 // The world's shape: a seeded heightfield with a broad flying valley, two flat runways, a lake and
 // mountain shoulders. Terrain is pre-sampled onto a fixed grid so height queries and the renderer
 // are cheap and exactly repeatable from a seed.
-import { RUNWAYS, clamp, smoothstep } from './config.js';
+import { RUNWAYS, WORLD, clamp, smoothstep } from './config.js';
 import { createRandom, fbm } from './random.js';
 
 const GRID_MIN = -2400;
@@ -119,6 +119,7 @@ export function createTerrain(seed) {
   const rng = createRandom((s ^ 0x51ed270b) >>> 0);
   const trees = [];
   const rocks = [];
+  const islands = [];
   for (let attempt = 0; attempt < 7600; attempt += 1) {
     const x = rng.range(-1750, 1750);
     const z = rng.range(-600, 3000);
@@ -149,6 +150,31 @@ export function createTerrain(seed) {
     rocks.push({ x, z, h, scale: rng.range(0.8, 2.4), tone: rng.range(-0.1, 0.12) });
   }
 
+  const gatePts = [
+    [6, 86, 430], [124, 118, 660], [48, 154, 885], [-138, 148, 1100],
+    [-92, 110, 1335], [112, 136, 1560], [96, 86, 1825], [6, 62, 2100],
+  ];
+  for (let attempt = 0; attempt < 120 && islands.length < WORLD.islandCount; attempt += 1) {
+    const x = rng.range(-520, 520);
+    const z = rng.range(420, 2300);
+    const y = rng.range(118, 210);
+    const scale = rng.range(0.85, 1.35);
+    let clear = Math.abs(x) > 170 || y > 165;
+    for (const [gx, gy, gz] of gatePts) {
+      const d = Math.hypot(x - gx, y - gy, z - gz);
+      if (d < 120 * scale) clear = false;
+    }
+    if (!clear) continue;
+    islands.push({
+      x, y, z, scale,
+      yaw: rng.range(-0.8, 0.8),
+      house: rng.chance(0.75),
+      waterfall: rng.chance(0.7),
+      vines: rng.int(3, 6),
+      hue: rng.range(-0.08, 0.08),
+    });
+  }
+
   return {
     seed: s,
     gridMin: GRID_MIN,
@@ -157,5 +183,6 @@ export function createTerrain(seed) {
     normalAt,
     trees,
     rocks,
+    islands,
   };
 }

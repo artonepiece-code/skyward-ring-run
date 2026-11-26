@@ -18,7 +18,12 @@ export function createAudio() {
     }
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtor) return;
-    ctx = new AudioCtor();
+    try {
+      ctx = new AudioCtor();
+    } catch {
+      ctx = null;
+      return;
+    }
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.5;
     master.connect(ctx.destination);
@@ -55,7 +60,7 @@ export function createAudio() {
   }
 
   function update(state) {
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const speed = Math.min(1, state.speed / 165);
     const throttle = state.over ? 0 : state.throttle;

@@ -2,9 +2,9 @@
 // with a perspective divide; terrain is a painter-sorted heightfield, and the aircraft is a small
 // hand-built polygon model. No WebGL, no images, no network: every pixel comes from this file.
 import {
-  CAMERA, COLORS, DEG, RUNWAYS, SCREEN, clamp, lerp, smoothstep,
+  CAMERA, COLORS, DEG, RUNWAYS, SCREEN, WORLD, clamp, lerp, smoothstep,
 } from './config.js';
-import { createRandom, hash2i } from './random.js';
+import { createRandom, fbm, hash2i } from './random.js';
 import { flightBasis, headingDeg, nextRing } from './flight.js';
 import { drawEndScreen, drawHudForFrame, drawPauseScreen, drawTitleScreen } from './hud.js';
 
@@ -12,14 +12,14 @@ const UP = { x: 0, y: 1, z: 0 };
 
 const PALETTES = {
   day: {
-    sky: [[9, 32, 58], [42, 100, 136], [151, 194, 210], [246, 219, 178]],
-    haze: [199, 220, 226],
-    sun: [255, 247, 220],
-    sunGlow: [255, 220, 150],
-    cloud: [255, 255, 255],
-    cloudShade: [211, 226, 232],
-    sunDir: [-0.5, 0.62, 0.6],
-    mist: 1,
+    sky: [[12, 26, 52], [78, 74, 96], [214, 142, 92], [255, 214, 156]],
+    haze: [232, 194, 154],
+    sun: [255, 246, 214],
+    sunGlow: [255, 178, 92],
+    cloud: [255, 236, 214],
+    cloudShade: [206, 164, 142],
+    sunDir: [-0.42, 0.16, 0.89],
+    mist: 0.92,
   },
   dusk: {
     sky: [[7, 11, 28], [44, 34, 70], [150, 82, 94], [249, 171, 110]],
@@ -481,7 +481,7 @@ export function createRenderer(canvas, terrain, seed) {
       const z = cam.pos.z + Math.cos(angle) * distance;
       const h = terrain.heightAt(x, z);
       const p = projectWorld({ x, y: h, z });
-      if (p && p.depth > 0) points.push({ p, h });
+      if (p && p.depth > 0) points.push({ p, h, angle, x, z });
     }
     if (points.length < 3) return;
     const grad = ctx.createLinearGradient(0, height * 0.2, 0, height * 0.75);
@@ -495,6 +495,80 @@ export function createRenderer(canvas, terrain, seed) {
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
+  }
+
+  function drawAyutthayaHorizon(state, pal, cam) {
+    const yaw = Math.atan2(cam.forward.x, cam.forward.z);
+    const dist = 3200;
+    const half = 0.78;
+    const baseY = height * 0.63;
+    ctx.save();
+    const haze = ctx.createLinearGradient(0, height * 0.35, 0, height * 0.72);
+    haze.addColorStop(0, `rgba(${pal.haze.join(',')},0)`);
+    haze.addColorStop(1, `rgba(${pal.haze.join(',')},0.22)`);
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, height * 0.35, width, height * 0.4);
+
+    const silhouette = (color, yOff, scale, seedOff) => {
+      ctx.fillStyle = `rgba(${color.join(',')},${scale > 1 ? 0.32 : 0.52})`;
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let i = 0; i <= 80; i += 1) {
+        const a = yaw - half + (i / 80) * half * 2;
+        const wx = cam.pos.x + Math.sin(a) * dist * scale;
+        const wz = cam.pos.z + Math.cos(a) * dist * scale;
+        const n = fbm(wx * 0.0018, wz * 0.0018, terrain.seed + seedOff, 3);
+        const y = baseY + yOff - n * 40 - 18;
+        const p = projectWorld({ x: wx, y: 44 + n * 22 + yOff * 0.2, z: wz });
+        if (p) ctx.lineTo(p.x, clamp(p.y + yOff, height * 0.3, height * 0.72));
+      }
+      ctx.lineTo(width, height); ctx.closePath(); ctx.fill();
+    };
+    silhouette([64, 48, 54], 18, 1.08, 701);
+    silhouette([40, 30, 40], 0, 1, 733);
+
+    for (let i = 0; i < 14; i += 1) {
+      const t = (i / 13) - 0.5;
+      const a = yaw + t * 0.95;
+      const d = dist - 120 + (i % 3) * 90;
+      const wx = cam.pos.x + Math.sin(a) * d;
+      const wz = cam.pos.z + Math.cos(a) * d;
+      const base = projectWorld({ x: wx, y: 36, z: wz });
+      if (!base || base.depth <= 0) continue;
+      const s = clamp(base.scale * 190, 8, 92);
+      const gold = i % 4 === 0;
+      const col = gold ? [196, 146, 72] : [34, 25, 34];
+      ctx.fillStyle = `rgba(${col.join(',')},${gold ? 0.72 : 0.88})`;
+      const x = base.x; const y = base.y;
+      if (i % 3 === 0) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - s * 1.7); ctx.lineTo(x + s * 0.22, y - s * 0.95);
+        ctx.lineTo(x + s * 0.38, y); ctx.lineTo(x - s * 0.38, y); ctx.lineTo(x - s * 0.22, y - s * 0.95); ctx.closePath(); ctx.fill();
+        ctx.fillRect(x - s * 0.08, y - s * 1.95, s * 0.16, s * 0.28);
+      } else {
+        ctx.beginPath(); ctx.arc(x, y - s * 0.9, s * 0.28, Math.PI, 0);
+        ctx.lineTo(x + s * 0.34, y); ctx.lineTo(x - s * 0.34, y); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x, y - s * 1.45); ctx.quadraticCurveTo(x + s * 0.18, y - s * 1.15, x + s * 0.12, y - s * 0.95);
+        ctx.lineTo(x - s * 0.12, y - s * 0.95); ctx.quadraticCurveTo(x - s * 0.18, y - s * 1.15, x, y - s * 1.45); ctx.fill();
+      }
+      if (gold) { ctx.fillStyle = 'rgba(255,219,140,0.35)'; ctx.fillRect(x - s * 0.45, y - s * 0.08, s * 0.9, s * 0.06); }
+    }
+
+    const riverY = height * 0.70;
+    ctx.fillStyle = `rgba(90, 120, 120, 0.12)`;
+    ctx.fillRect(0, riverY, width, height * 0.05);
+    for (let b = 0; b < 4; b += 1) {
+      ctx.strokeStyle = `rgba(255, 210, 150, ${0.06 - b * 0.01})`;
+      ctx.lineWidth = 8 - b;
+      ctx.beginPath();
+      for (let i = 0; i <= 20; i += 1) {
+        const x = (i / 20) * width;
+        const y = riverY + 10 + b * 8 + Math.sin(i * 0.8 + state.time * 0.2 + b) * 2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function terrainColor(state, x, z, h, slope, shade, dist, pal) {
@@ -824,6 +898,104 @@ export function createRenderer(canvas, terrain, seed) {
     }
   }
 
+  function drawFloatingIslands(state, pal, cam) {
+    const items = (terrain.islands || []).map((island) => ({
+      island, dist: Math.hypot(island.x - cam.pos.x, island.z - cam.pos.z),
+    })).filter((i) => i.dist < 1900).sort((a, b) => b.dist - a.dist);
+    const sun = normalize(v(pal.sunDir[0], pal.sunDir[1], pal.sunDir[2]));
+
+    for (const { island, dist } of items) {
+      const s = island.scale;
+      const baseY = island.y;
+      const rockColor = [96 + island.hue * 40, 92, 84];
+      const topColor = [74, 104, 62];
+      const fog = smoothstep(900, 1800, dist) * 0.35;
+      const topPts = [];
+      const botPts = [];
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * Math.PI * 2 + island.yaw;
+        const r = (34 + (i % 3) * 8) * s;
+        const br = r * (0.55 + (i % 2) * 0.12);
+        topPts.push({ x: island.x + Math.cos(a) * r, y: baseY, z: island.z + Math.sin(a) * r });
+        botPts.push({ x: island.x + Math.cos(a) * br, y: baseY - (28 + (i % 4) * 9) * s, z: island.z + Math.sin(a) * br });
+      }
+      for (let i = 0; i < 10; i += 1) {
+        const ni = (i + 1) % 10;
+        const shade = 0.72 + (i % 3) * 0.08;
+        fillWorldPoly([topPts[i], topPts[ni], botPts[ni], botPts[i]], fogged(rockColor, shade, fog, pal.haze), cam);
+      }
+      fillWorldPoly(topPts, fogged(topColor, 0.9 + dot({ x: 0, y: 1, z: 0 }, sun) * 0.1, fog, pal.haze), cam);
+
+      for (let vI = 0; vI < island.vines; vI += 1) {
+        const a = (vI / island.vines) * Math.PI * 2 + island.yaw;
+        const r = 24 * s;
+        const vx = island.x + Math.cos(a) * r;
+        const vz = island.z + Math.sin(a) * r;
+        const top = projectWorld({ x: vx, y: baseY - 2, z: vz });
+        const bot = projectWorld({ x: vx + Math.sin(state.time + vI) * 1.2, y: baseY - 28 * s - vI * 2, z: vz });
+        if (top && bot) {
+          ctx.strokeStyle = fogged([52, 72, 42], 0.8, fog, pal.haze);
+          ctx.lineWidth = Math.max(0.8, top.scale * 1.4);
+          ctx.beginPath(); ctx.moveTo(top.x, top.y);
+          ctx.quadraticCurveTo((top.x + bot.x) * 0.5 + Math.sin(state.time * 1.2 + vI) * 4, (top.y + bot.y) * 0.5, bot.x, bot.y); ctx.stroke();
+        }
+      }
+
+      if (island.waterfall) {
+        const wx = island.x + Math.cos(island.yaw) * 18 * s;
+        const wz = island.z + Math.sin(island.yaw) * 18 * s;
+        const top = projectWorld({ x: wx, y: baseY - 1, z: wz });
+        const bot = projectWorld({ x: wx, y: baseY - 78 * s, z: wz });
+        if (top && bot) {
+          const w = clamp(top.scale * 7 * s, 1.5, 18);
+          const grad = ctx.createLinearGradient(0, top.y, 0, bot.y);
+          grad.addColorStop(0, 'rgba(190,235,255,0.55)');
+          grad.addColorStop(1, 'rgba(190,235,255,0.02)');
+          ctx.strokeStyle = grad; ctx.lineWidth = w; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(top.x, top.y);
+          ctx.lineTo(bot.x + Math.sin(state.time * 2.4) * 2, bot.y); ctx.stroke();
+          ctx.strokeStyle = 'rgba(235,250,255,0.35)'; ctx.lineWidth = Math.max(1, w * 0.35);
+          ctx.beginPath(); ctx.moveTo(top.x - w * 0.2, top.y); ctx.lineTo(bot.x - w * 0.2, bot.y); ctx.stroke();
+        }
+      }
+
+      if (island.house) {
+        const hx = island.x - 4 * s;
+        const hz = island.z + 2 * s;
+        const hy = baseY;
+        const hw = 13 * s; const hd = 10 * s; const hh = 7.5 * s;
+        const postH = 8 * s;
+        for (const [px, pz] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+          const bx = hx + px * hw * 0.45; const bz = hz + pz * hd * 0.45;
+          const b = projectWorld({ x: bx, y: hy - postH, z: bz });
+          const t = projectWorld({ x: bx, y: hy + 0.5, z: bz });
+          if (b && t) { ctx.strokeStyle = fogged([92, 64, 42], 0.9, fog, pal.haze); ctx.lineWidth = Math.max(1, t.scale * 1.8); ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.lineTo(t.x,t.y); ctx.stroke(); }
+        }
+        drawBox(cam, pal, hx, hz, hw, hd, hh, hy, [122, 88, 58], [92, 44, 38]);
+        const roofY = hy + hh;
+        const ridge = roofY + 5.5 * s;
+        const over = 3.2 * s;
+        const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([sx,sz]) => ({ x: hx + sx * (hw * 0.5 + over), y: roofY, z: hz + sz * (hd * 0.5 + over) }));
+        const ridgeA = { x: hx, y: ridge, z: hz - hd * 0.5 - over * 0.4 };
+        const ridgeB = { x: hx, y: ridge, z: hz + hd * 0.5 + over * 0.4 };
+        const roofCol = fogged([112, 46, 40], 0.95, fog, pal.haze);
+        fillWorldPoly([corners[0], corners[1], ridgeA], roofCol, cam);
+        fillWorldPoly([corners[3], corners[2], ridgeB], roofCol, cam);
+        fillWorldPoly([corners[0], corners[3], ridgeB, ridgeA], fogged([94, 38, 34], 0.85, fog, pal.haze), cam);
+        fillWorldPoly([corners[1], corners[2], ridgeB, ridgeA], fogged([126, 54, 44], 1, fog, pal.haze), cam);
+        for (const rp of [ridgeA, ridgeB]) {
+          const p = projectWorld(rp);
+          if (p) {
+            ctx.strokeStyle = fogged([214, 176, 92], 1, fog, pal.haze);
+            ctx.lineWidth = Math.max(1, p.scale * 1.4);
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - p.scale * 4 * s); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(p.x, p.y - p.scale * 3 * s); ctx.quadraticCurveTo(p.x + p.scale * 2.5 * s, p.y - p.scale * 5 * s, p.x + p.scale * 1.2 * s, p.y - p.scale * 1.8 * s); ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
   function drawRing(ctx, state, ring, cam, pal, alpha = 1) {
     const points = [];
     const segments = 40;
@@ -961,6 +1133,30 @@ export function createRenderer(canvas, terrain, seed) {
     ctx.globalAlpha = 1;
   }
 
+  function drawSpeedLines(state, cam) {
+    const t = smoothstep(82, 160, state.speed);
+    if (t <= 0 || state.over) return;
+    const count = Math.floor(18 + t * 36);
+    ctx.save();
+    ctx.strokeStyle = `rgba(236, 250, 255, ${0.05 + t * 0.12})`;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < count; i += 1) {
+      const seed = (i * 928371 + Math.floor(state.time * 18)) >>> 0;
+      const r = hash2i(seed, i, 17);
+      const a = hash2i(i, seed, 29) * Math.PI * 2;
+      const rad = (0.28 + r * 0.35) * Math.min(width, height);
+      const x = width * 0.5 + Math.cos(a) * rad;
+      const y = height * 0.5 + Math.sin(a) * rad * 0.7;
+      const len = (10 + t * 28) * (0.5 + hash2i(seed, 9, 3));
+      ctx.globalAlpha = (0.15 + t * 0.35) * (0.4 + hash2i(i, 4, seed) * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len * 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function shadePlaneColor(rgb, shade, glass) {
     const style = fogged(rgb, shade, 0, PALETTES.day.haze, glass ? 0.82 : 1);
     return style;
@@ -1063,6 +1259,68 @@ export function createRenderer(canvas, terrain, seed) {
     }
   }
 
+  function drawCompanion(state, cam, pal) {
+    if (state.view === 'cockpit') return;
+    const basis = flightBasis(state);
+    const off = WORLD.companionOffset;
+    const bob = Math.sin(state.time * 2.4) * 0.55;
+    const flap = Math.sin(state.time * 7.2);
+    const bank = clamp(state.roll, -0.7, 0.7);
+    const cx = state.pos.x + basis.right.x * off.x + basis.up.x * (off.y + bob) + basis.forward.x * off.z;
+    const cy = state.pos.y + basis.right.y * off.x + basis.up.y * (off.y + bob) + basis.forward.y * off.z;
+    const cz = state.pos.z + basis.right.z * off.x + basis.up.z * (off.y + bob) + basis.forward.z * off.z;
+    const toW = (p) => ({
+      x: cx + basis.right.x * p.x + basis.up.x * p.y + basis.forward.x * p.z,
+      y: cy + basis.right.y * p.x + basis.up.y * p.y + basis.forward.y * p.z,
+      z: cz + basis.right.z * p.x + basis.up.z * p.y + basis.forward.z * p.z,
+    });
+    const fog = smoothstep(180, 420, Math.hypot(cx - cam.pos.x, cz - cam.pos.z)) * 0.25;
+    const body = fogged([164, 174, 184], 0.95, fog, pal.haze);
+    const pink = fogged([230, 170, 170], 0.95, fog, pal.haze);
+
+    const sphere = (c, r, col) => {
+      const p = projectWorld(toW(c));
+      if (!p || p.depth <= 0) return;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.2, p.scale * r), 0, Math.PI * 2); ctx.fill();
+    };
+    sphere({ x: 0, y: 0, z: 0 }, 1.55, body);
+    sphere({ x: 0, y: 0.75, z: 1.15 }, 1.05, body);
+    sphere({ x: 0, y: -0.45, z: -1.15 }, 0.65, body);
+
+    const wing = (side) => {
+      const s = side;
+      const flapY = flap * 0.9 * s;
+      const pts = [
+        toW({ x: 0.7 * s, y: 0.25, z: 0.2 }),
+        toW({ x: 2.9 * s, y: 1.2 + flapY, z: -0.4 }),
+        toW({ x: 3.4 * s, y: 0.45 + flapY * 0.7, z: -1.3 }),
+        toW({ x: 2.1 * s, y: -0.2, z: -1.1 }),
+        toW({ x: 0.8 * s, y: -0.15, z: -0.2 }),
+      ];
+      fillWorldPoly(pts, fogged([122, 188, 150], 0.92, fog, pal.haze), cam, 0.92);
+      fillWorldPoly([pts[0], pts[1], pts[2]], fogged([210, 190, 120], 0.9, fog, pal.haze), cam, 0.55);
+    };
+    wing(-1); wing(1);
+
+    const ear = (s) => {
+      const pts = [toW({ x: 0.25 * s, y: 1.2, z: 0.95 }), toW({ x: 1.35 * s, y: 1.45 + bank * 0.2, z: 0.75 }), toW({ x: 0.75 * s, y: 0.45, z: 0.85 })];
+      fillWorldPoly(pts, body, cam); fillWorldPoly(pts.map((p, i) => i === 1 ? p : ({ x: p.x + basis.right.x * -0.12 * s, y: p.y + 0.08, z: p.z })), pink, cam, 0.7);
+    };
+    ear(-1); ear(1);
+
+    const trunkBase = projectWorld(toW({ x: 0, y: 0.35, z: 1.95 }));
+    const trunkTip = projectWorld(toW({ x: 0, y: -0.15 + Math.sin(state.time * 2.2) * 0.15, z: 2.9 }));
+    if (trunkBase && trunkTip) {
+      ctx.strokeStyle = body; ctx.lineWidth = Math.max(1.5, trunkBase.scale * 1.4); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(trunkBase.x, trunkBase.y); ctx.quadraticCurveTo(trunkBase.x, (trunkBase.y + trunkTip.y) * 0.52, trunkTip.x, trunkTip.y); ctx.stroke();
+    }
+    for (const s of [-1, 1]) {
+      const eye = projectWorld(toW({ x: 0.32 * s, y: 0.9, z: 1.95 }));
+      if (eye) { ctx.fillStyle = '#1a2028'; ctx.beginPath(); ctx.arc(eye.x, eye.y, Math.max(0.8, eye.scale * 0.12), 0, Math.PI * 2); ctx.fill(); }
+    }
+  }
+
   function draw(state, screen) {
     resize();
     const pal = PALETTES[state.lighting] ?? PALETTES.day;
@@ -1074,13 +1332,17 @@ export function createRenderer(canvas, terrain, seed) {
     drawSky(state, pal, cam);
     drawSkyline(state, pal, cam, 2450, [132, 156, 168], [244, 248, 250], 0.78);
     drawSkyline(state, pal, cam, 1520, [91, 121, 113], [230, 238, 240], 0.9);
+    drawAyutthayaHorizon(state, pal, cam);
     drawTerrain(state, pal, cam);
     drawScenery(state, pal, cam);
+    drawFloatingIslands(state, pal, cam);
     drawAirfield(state, pal, cam);
     drawRings(state, pal, cam);
     drawTrails(state, cam, pal);
     drawParticles(state, cam);
     if (state.view === 'chase') drawAircraft(state, cam, pal);
+    drawCompanion(state, cam, pal);
+    drawSpeedLines(state, cam);
 
     const view = { width, height, project: projectWorld, state };
     if (screen === SCREEN.TITLE) {
